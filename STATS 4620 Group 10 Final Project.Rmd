@@ -1,0 +1,576 @@
+---
+title: "Stats 4202 Group 10 Final Project"
+output: html_document
+date: "2026-12-02"
+---
+
+```{r setup, include = FALSE}
+library(coda)
+library(GGally)
+library(ggcorrplot)
+library(ggplot2)
+library(tidyverse)
+library(yardstick)
+library(dplyr)
+library(tidyr)
+library(knitr)
+
+knitr::opts_chunk$set(message = FALSE, warning = FALSE, fig.align = "center")
+theme_set(theme_minimal(base_size = 11))
+options(knitr.kable.NA = "")
+
+train <- read.csv("train.csv", header = TRUE)
+test  <- read.csv("test.csv", header = TRUE)
+```
+
+# Part 1: Exploratory data analysis
+
+## Data Introduction
+
+The Life Expectancy data set comes from the World Health Organization (WHO) and provides various health related statistics for countries from 2000-2015 which we can utilize to predict life expectancy. These statistics include immunization related factors, mortality factors, economical factors, and social factors. The WHO data set contains 2938 rows for 193 countries, of which our training data set contains 185 countries and 1763 rows. There are 23 columns, of which the first column is a row classifier and the fifth column is life expectancy, our response variable. That leaves 21 potential predictors. They are listed below, with meaning and units as described by the data source. Some Keggle definitions provided are, as discussed later, inaccurate.
+
+
+| **Attribute** | **Type** | **UnitOfMeasure** | **Meaning** |
+| --- | --- | --- | --- |
+| Country | Nominal | None | Country (185 in the training data) |
+| Year | Interval | Calendar year | Year of observation, 2000-2015 |
+| Status | Nominal | None | Developed or Developing status |
+| Life.expectancy | Ratio | Years | Life expectancy in age (response variable) |
+| Adult.Mortality | Ratio | Per 1,000 population | Adult mortality rate of both sexes: probability of dying (between 15 and 60 years) per 1,000 population |
+| infant.deaths | Ratio | Per 1,000 population | Number of infant deaths per 1,000 population |
+| Alcohol | Ratio | Litres of pure alcohol per capita (age 15+) | Recorded alcohol consumption per capita (15+) |
+| percentage.expenditure | Ratio | Percent | Expenditure on health as a percentage of GDP per capita |
+| Hepatitis.B | Ratio | Percent of 1-year-olds | Hepatitis B (HepB) immunization coverage among 1-year-olds |
+| Measles | Ratio | Per 1,000 population | Number of reported measles cases per 1,000 population |
+| BMI | Ratio | kg/m^2^ | Average body mass index of the entire population |
+| under.five.deaths | Ratio | Per 1,000 population | Number of under-five deaths per 1,000 population |
+| Polio | Ratio | Percent of 1-year-olds | Polio (Pol3) immunization coverage among 1-year-olds |
+| Total.expenditure | Ratio | Percent | General government expenditure on health as a percentage of total government expenditure |
+| Diphtheria | Ratio | Percent of 1-year-olds | Diphtheria tetanus toxoid and pertussis (DTP3) immunization coverage among 1-year-olds |
+| HIV.AIDS | Ratio | Per 1,000 live births | Deaths per 1,000 live births due to HIV/AIDS (ages 0-4) |
+| GDP | Ratio | US dollars | Gross Domestic Product per capita |
+| Population | Ratio | People | Population of the country |
+| thinness..1.19.years | Ratio | Percent | Prevalence of thinness among children and adolescents, ages 10 to 19 |
+| thinness.5.9.years | Ratio | Percent | Prevalence of thinness among children, ages 5 to 9 |
+| Income.composition.of.resources | Interval | Index from 0 to 1 | Human Development Index in terms of income composition of resources |
+| Schooling | Ratio | Years | Number of years of schooling |
+
+
+## Summary of data
+
+First, inspect the data.
+
+```{r}
+dim(train)
+summary(train)
+```
+Several range values shouldn't be possible for what the variables are said to measure:
+
+- infant.deaths, under.five.deaths and Measles are all defined to be rates per 1000 people but reach max values of 1,800, 2,400 and 212,183 respectively. Similarly, percentage.expenditure is said to be a percentage but reaches a max value of 19480.
+- GDP per capita goes down to a minimum value of $1.68 and Population down to 41.
+- Adult.Mortality goes down to 1. Nowhere is the chance of dying between 15 and 60 one in a thousand.
+- BMI runs from 1 to 87.3. A country's average BMI is roughly 20 to 33.
+- Income.composition.of.resources and Schooling both have minimums of exactly 0.
+
+## Missing values
+
+Next, how many values are missing from each column:
+
+```{r}
+missing <- data.frame(variable = names(train),
+                      percent_missing = round(100 * colMeans(is.na(train)), 1))
+missing %>%
+  filter(percent_missing > 0) %>%
+  arrange(desc(percent_missing)) %>%
+  kable()
+
+mean(complete.cases(train))   #rows with no missing values
+```
+Population at 21.8% missing, Hepatitis B at 19.5%, and GDP at 15.2% are missing the most often, and only 56% of all rows are fully complete. 
+
+Count missing values by year to see if gaps are random:
+```{r}
+train %>%
+  group_by(Year) %>%
+  summarise(rows              = n(),
+            AlcoholMissing           = sum(is.na(Alcohol)),
+            Total.expenditureMissing = sum(is.na(Total.expenditure)),
+            Hepatitis.BMissing       = sum(is.na(Hepatitis.B))) %>%
+  kable()
+```
+2015 carries the most missing values by far with 115 missing alcohol values (out of 122 total) and 118 missing expenditure values (out of 146 total), while Hepatitis.B has the most missing values in 2000 and has less and less missing values as the years go on. This indicates the missing values are not random.
+
+## Distribution
+```{r}
+train %>%
+  select(where(is.numeric), -X, -Year) %>%
+  pivot_longer(everything(), names_to = "variable", values_to = "value") %>%
+  filter(!is.na(value)) %>%
+  ggplot(aes(x = value)) +
+  geom_histogram(bins = 40, fill = "grey40") +
+  facet_wrap(~ variable, scales = "free", ncol = 4) +
+  scale_x_continuous(n.breaks = 3) +
+  labs(x = NULL, y = "Count") +
+  theme(strip.text    = element_text(size = 10, face = "bold"),
+        panel.spacing = unit(1.2, "lines"),
+        axis.text     = element_text(size = 8))
+```
+
+Adult mortality has a spike in values near zero, BMI is bimodal, and the three vaccines (Diphtheria, Polio, Hepatitis B) each have a small bump at single digits.
+
+The count variables, GDP, Population and percentage expenditure all have right skews. HIV/AIDS sits at its floor value of 0.1 in most rows.
+
+## Cleaning variable by variable
+
+Given the issues discovered, we closely examine each variable and make decisions about how to clean the data
+
+```{r}
+by_year <- function(data, variable, countries) { #helper function
+  data %>%
+    filter(Country %in% countries) %>%
+    select(Country, Year, all_of(variable)) %>%
+    arrange(Year) %>%
+    pivot_wider(names_from = Year, values_from = all_of(variable)) %>%
+    kable()
+}
+```
+
+### Life expectancy Issues
+
+We start with the response: a row without a usable response can't be used for modeling.
+
+#### Missing values.
+
+```{r le-missing}
+train %>%
+  filter(is.na(Life.expectancy)) %>%
+  select(Country, Year, Life.expectancy, Adult.Mortality, GDP)
+```
+
+Two rows, Nauru and Saint Kitts (both 2013), have no response. Both countries only appear once in the training and most predictors are missing too.
+
+#### Values that are too high.
+
+Life expectancy is recorded to one decimal place. We split the values into whole numbers and the rest, and look at the highest value in each group.
+
+```{r le-whole-numbers}
+train %>%
+  filter(!is.na(Life.expectancy)) %>%
+  mutate(whole_number = round(Life.expectancy * 10) %% 10 == 0) %>%
+  group_by(whole_number) %>%
+  summarise(rows = n(), highest = max(Life.expectancy)) %>%
+  mutate(share = rows / sum(rows))
+```
+
+```{r}
+train %>%
+  filter(Life.expectancy > 83.7) %>%
+  count(Country, sort = TRUE) %>%
+  kable()
+
+by_year(train, "Life.expectancy", c("Germany", "Finland", "Portugal"))
+```
+
+Whole numbers make up 20% of values, twice the 10% we would expect. The highest value that is not a whole number is 83.7. What's more suspicious is that all 41 values above 83.7 are whole numbers. A potential reason is that zeroes were dropped and 80.9 became 89. If 89 is really 80.9 with the zero dropped, then values starting with X0 (50.x, 60.x, 70.x, 80.x) should be missing from the data. We count values in one-year bins around those points:
+
+```{r le-bins}
+train %>%
+  filter(!is.na(Life.expectancy)) %>%
+  count(LifeExpectancy = floor(Life.expectancy)) %>%
+  filter(LifeExpectancy %in% c(49:51, 59:61, 69:71, 79:81)) %>%
+  kable()
+```
+
+```{r le-histogram, fig.width = 8, fig.height = 3.5}
+ggplot(filter(train, !is.na(Life.expectancy)), aes(x = Life.expectancy)) +
+  geom_histogram(binwidth = 1, boundary = 0, closed = "left",
+                 fill = "grey40", colour = "white") +
+  scale_x_continuous(breaks = seq(40, 90, by = 10)) +
+  labs(x = "Life expectancy (one-year bins)", y = "Count")
+```
+
+There are only 3 values between 60.0 and 60.9, against 38 between 59.0 and 59.9 and 33 between 61.0 and 61.9. The same gap appears at 50, 70 and 80. Values of the form X0.Y were recorded as whole numbers without the 0: 60.9 became 69 and 80.9 became 89. This suggests that the whole numbers above 84 are the cases where the true value was between 80.4 and 80.9.
+
+#### Values that are too high decision.
+
+We decided to drop the 2 rows with no response as well as the 41 rows above 83.7 so that they aren't used in training. It's possible that whole numbers in feasible life expectancies are also inaccurate because of this error, but it was decided to keep them for the purposes of this analysis. We also drop the row-index column here.
+
+```{r}
+train_clean <- train %>%
+  select(-X) %>%
+  filter(!is.na(Life.expectancy), Life.expectancy <= 83.7)
+```
+
+This leaves 1,720 rows from 183 countries.
+
+### Adult mortality Issues
+
+The issue discovered with adult mortality earlier was that there were values in the single digits, however there is nowhere where the chance of dying between 15 and 60 is one in a thousand, so there must be an issue with the data.
+
+```{r, fig.width = 7, fig.height = 4.5}
+ggplot(train_clean, aes(x = Adult.Mortality, y = Life.expectancy,
+                        colour = Adult.Mortality < 40)) +
+  geom_point(alpha = 0.5, size = 0.8) +
+  scale_colour_manual(values = c("FALSE" = "grey60", "TRUE" = "#D55E00"),
+                      name = "Below 40")
+```
+
+The scatterplot shows that while the rest of the points follow a negative linear trend, low values spread across every level of life expectancy, from the poorest countries to the richest. Real adult mortality falls as life expectancy rises, so these values can't be real. Looking at individual countries shows what happened:
+
+```{r}
+by_year(train_clean, "Adult.Mortality", c("Nigeria", "Switzerland", "Republic of Korea"))
+```
+
+Nigeria trends by year go 45, 48, 49, 41, 47 and 4 in 2000-2005, then 396 and 386. Switzerland has a 6 in 2009, between 63 and 55. Korea has a 17 in 2001, between 116 and 99. This suggests that once again we have a case where the 0 was deleted- 400 became 4, 60 became 6, and 107 became 17.
+
+We can know that no country had adult mortality below about 45 in this period (Iceland and Switzerland bottomed out at 49), so values below 40 are set to missing. Other values that were corrupted by this issue are left as they are.
+
+```{r am-fix}
+sum(train_clean$Adult.Mortality < 40)   # values affected
+
+train_clean <- train_clean %>%
+  mutate(Adult.Mortality = ifelse(Adult.Mortality < 40, NA, Adult.Mortality))
+```
+
+### Vaccination coverage (Hepatitis B, Polio, Diphtheria)
+
+When investigating the bump at low digits in vaccination coverage, we uncover the same issue:
+
+```{r vacc-scatter, fig.width = 5.5, fig.height = 5}
+ggplot(train_clean, aes(x = Diphtheria, y = Polio)) +
+  geom_point(alpha = 0.3, size = 0.8)
+
+sum(train_clean$Polio < 10 & train_clean$Diphtheria >= 50, na.rm = TRUE)
+sum(train_clean$Diphtheria < 10 & train_clean$Polio >= 50, na.rm = TRUE)
+
+train_clean %>%
+  filter(Country == "Afghanistan", Year == 2015) %>%
+  select(Country, Year, Hepatitis.B, Polio, Diphtheria)
+```
+
+Most points lie along the diagonal, but some hug the left and bottom edges. In 53 rows Polio is a single digit while Diphtheria is 50% or higher, and in 57 rows it's the other way around. In Afghanistan 2015, for example, Polio is 6 while the other two vaccines are 65. Polio was really 60%; the zero was dropped.
+
+
+We decide to set coverage below 10% to missing for all three vaccines.
+
+```{r vacc-fix}
+colSums(train_clean[c("Hepatitis.B", "Polio", "Diphtheria")] < 10, na.rm = TRUE)   # values affected
+
+train_clean <- train_clean %>%
+  mutate(Hepatitis.B = ifelse(Hepatitis.B < 10, NA, Hepatitis.B),
+         Polio       = ifelse(Polio < 10, NA, Polio),
+         Diphtheria  = ifelse(Diphtheria < 10, NA, Diphtheria))
+```
+
+### BMI
+
+1 to 87 can't be a national average BMI. To work out what the column really measures, we look at the distribution in detail and at countries we know:
+
+```{r bmi-distribution}
+train_clean %>%
+  count(range = cut(BMI, breaks = c(0, 2, 4, 6, 8, 9, 10, 12, 15, 20, 40, 60, 90),
+                    right = FALSE)) %>%
+  kable()
+```
+
+```{r}
+by_year(train_clean, "BMI", c("United States of America", "Japan", "India", "Mexico"))
+```
+
+We can determine by looking at the values and confirming online that the values track the percentage of adults who are overweight. The United States rises from 61.7 to 69.6, Japan sits at 22-29 and India at 12-19, which matches. This changes the definition of this variable.
+
+On top of that, we can look at Mexico to see the dropped zero problem pop up again. Mexico's 6.8 in 2011, between 59.4 and 61.5, was likely 60.8.
+
+The distribution table shows where to draw the line: 163 values fall between 1 and 8, there are none between 8 and 9, and the real values start at 9.2.
+
+We decide keep BMI but read as the percentage of adults overweight. We set values below 9 to missing.
+
+```{r}
+sum(train_clean$BMI < 9, na.rm = TRUE)   # values affected
+
+train_clean <- train_clean %>%
+  mutate(BMI = ifelse(BMI < 9, NA, BMI))
+```
+
+### Thinness (ages 10-19 and 5-9)
+
+The two thinness measures should move together closely, so we check their correlation and look at a few countries:
+
+```{r thin-check}
+cor(train_clean$thinness..1.19.years, train_clean$thinness.5.9.years, use = "complete.obs")
+
+by_year(train_clean, "thinness..1.19.years", c("Bangladesh", "Burkina Faso"))
+```
+
+The correlation is 0.93, lower than expected for two measures of the same thing, and the dropped zero problem shows up again. Bangladesh reads 2.7, 2.3 and 2.1 in 2001-2004, then 17.9-19.7 in later years. Burkina Faso has 1.7, 1.5, 1.3 and 1.0 between 11.0 and 9.8. These were 20.x and 10.x with the zero deleted. Values like 2.1 are perfectly plausible for other countries, so unlike adult mortality there is no cutoff that catches them. As with the corrupted adult mortality values above 40, they are left as they are.
+
+The column name `thinness..1.19.years` is also a typo: the WHO measure covers ages 10 to 19, so we rename it.
+
+```{r thin-rename}
+train_clean <- train_clean %>%
+  rename(thinness.10.19.years = thinness..1.19.years)
+```
+
+### HDI (Income.composition.of.resources) and Schooling
+
+Both columns have values of exactly 0:
+
+```{r hdi-zeros}
+train_clean %>%
+  summarise(HDI_zeros          = sum(Income.composition.of.resources == 0, na.rm = TRUE),
+            Schooling_zeros    = sum(Schooling == 0, na.rm = TRUE),
+            both_zero          = sum(Income.composition.of.resources == 0 & Schooling == 0, na.rm = TRUE),
+            lowest_nonzero_HDI = min(Income.composition.of.resources[Income.composition.of.resources > 0],
+                                     na.rm = TRUE))
+```
+
+There are 79 zeros in HDI and 17 in Schooling, and every Schooling zero is in a row where HDI is also 0. The lowest non-zero HDI is 0.253, so the zeros sit far below everything else. No country has a development index of 0 or zero expected years of schooling, so these are missing values.
+
+We set values of 0 to missing.
+
+```{r hdi-fix}
+train_clean <- train_clean %>%
+  mutate(Income.composition.of.resources = ifelse(Income.composition.of.resources == 0, NA,
+                                                  Income.composition.of.resources),
+         Schooling = ifelse(Schooling == 0, NA, Schooling))
+```
+
+We can also check what these two columns really are, which matters when choosing predictors:
+
+```{r hdi-identity}
+train_clean %>%
+  filter((Country == "Afghanistan" & Year == 2015) |
+         (Country == "Norway" & Year == 2015) |
+         (Country == "Australia" & Year == 2014)) %>%
+  select(Country, Year, Income.composition.of.resources, Schooling)
+```
+
+Afghanistan's 0.479 and Norway's 0.948 in 2015 match the UN Human Development Index, and Australia's 20.4 matches the UN's expected years of schooling rather than years actually completed. The HDI is calculated partly from life expectancy, our response, so part of its relationship with life expectancy is built in.
+
+### Percentage expenditure
+
+This column is described as health spending as a percentage of GDP per capita:
+
+```{r pct-check}
+train_clean %>%
+  summarise(max                     = max(percentage.expenditure),
+            over_100                = sum(percentage.expenditure > 100),
+            zeros                   = sum(percentage.expenditure == 0),
+            zeros_where_GDP_missing = sum(percentage.expenditure == 0 & is.na(GDP)),
+            GDP_missing             = sum(is.na(GDP)))
+
+train_clean %>%
+  filter(percentage.expenditure > 0) %>%
+  summarise(r_with_log_GDP = cor(log(GDP), log(percentage.expenditure), use = "complete.obs"))
+```
+
+720 values are above 100, up to 19,480. Every one of the 265 rows with missing GDP has a 0 here. Where both GDP and percentage expenditure are present, the two correlate 0.94 on the log scale, so it measures some unknown amount derived from GDP.
+
+We decide to drop the column because of the high correlation to GDP and because it does not match its definition at all.
+
+```{r}
+train_clean <- train_clean %>% select(-percentage.expenditure)
+```
+
+### GDP Problem
+
+We look at the lowest values, and at how much each country's GDP per capita moves between years. A country's real GDP per capita changes gradually, rarely by more than a few times in 16 years.
+
+```{r gdp-check}
+train_clean %>%
+  arrange(GDP) %>%
+  select(Country, Year, GDP) %>%
+  head(6)
+
+by_year(train_clean, "GDP", "Mauritius")
+
+gdp_swings <- train_clean %>%
+  filter(!is.na(GDP)) %>%
+  group_by(Country) %>%
+  filter(n() >= 2) %>%
+  summarise(largest_over_smallest = max(GDP) / min(GDP))
+
+c(countries_over_10x = sum(gdp_swings$largest_over_smallest > 10),
+  countries_checked  = nrow(gdp_swings))
+
+# Countries with no GDP value in any year
+train_clean %>%
+  group_by(Country) %>%
+  summarise(all_missing = all(is.na(GDP))) %>%
+  filter(all_missing) %>%
+  pull(Country)
+```
+
+GDP per capita is recorded as $1.68 for the Philippines in 2002 and $8.38 for Mauritius in 2010, between $7,318 and $9,197. In 139 of 157 countries, GDP swings more than tenfold across years.
+
+On top of the errors, 25 countries are missing GDP in every year.
+
+Because of this, we decide to leave GDP out of the candidate predictors, kept as a column if needed as a sensitivity check on the log scale.
+
+### Population
+
+Population has the same problems as GDP, but worse.
+
+```{r}
+pop <- train_clean$Population[!is.na(train_clean$Population)]
+
+mean(grepl("0", pop))           # share of values containing the digit 0
+digits <- nchar(pop)
+mean(1 - 0.9^(digits - 1))      # share we'd expect if the digits were ordinary
+```
+
+Not a single population value contains the digit 0, while we would expect around 40% of values to include a 0. We can surmise from this and similar issues in other variables that every zero was deleted from every value.
+
+```{r}
+train_clean %>%
+  arrange(Population) %>%
+  select(Country, Year, Population) %>%
+  head(5)
+
+by_year(train_clean, "Population", c("Hungary", "Afghanistan"))
+
+pop_swings <- train_clean %>%
+  filter(!is.na(Population)) %>%
+  group_by(Country) %>%
+  filter(n() >= 2) %>%
+  summarise(largest_over_smallest = max(Population) / min(Population))
+
+c(countries_over_10x = sum(pop_swings$largest_over_smallest > 10),
+  countries_checked  = nrow(pop_swings),
+  median_swing       = median(pop_swings$largest_over_smallest))
+```
+
+Hungary has about 10 million people, but its recorded values range from 123 to 1.1 million. Afghanistan jumps between 257,798 and 33.7 million.The values can't be repaired, there is no way to know where the zeros were before. On top of this Population is also missing for 22% of rows. 
+
+```{r}
+train_clean <- train_clean %>% select(-Population)
+```
+
+### Infant deaths, under-five deaths and measles
+
+These are described as rates per 1,000 people, but a rate per 1,000 can't exceed 1,000:
+
+```{r counts-check}
+train_clean %>%
+  summarise(infant_max       = max(infant.deaths),
+            infant_over_1000 = sum(infant.deaths > 1000),
+            under5_max       = max(under.five.deaths),
+            under5_over_1000 = sum(under.five.deaths > 1000),
+            measles_max      = max(Measles),
+            measles_over_1000 = sum(Measles > 1000))
+
+train_clean %>%
+  arrange(desc(under.five.deaths)) %>%
+  select(Country, Year, infant.deaths, under.five.deaths) %>%
+  head(5)
+
+cor(log1p(train_clean$infant.deaths), log1p(train_clean$under.five.deaths))
+```
+
+All three exceed 1,000, measles in 326 rows. The largest death counts all belong to India, the largest country in the data, while small countries record 0. This suggests that these columns are counts rather than rates as described, likely in thousands of deaths. That means they partly measure country size.
+
+We can't convert them to rates, because Population is unusable. Unlike Population, though, their digits are intact, so as counts they are accurate. Infant deaths are a subset of under-five deaths, and the two correlate 0.996 on the log scale.
+
+We decide to drop infant.deaths as its a near duplicate of under-five deaths. We keep under.five.deaths and Measles as counts. They likely need a log-scale transformation
+
+```{r counts-drop}
+train_clean <- train_clean %>% select(-infant.deaths)
+```
+
+### Status
+
+Status is supposed to separate developed and developing countries. Within the EU, every member should get the same label:
+
+```{r}
+eu <- c("Austria", "Belgium", "Bulgaria", "Croatia", "Cyprus", "Czechia", "Denmark",
+        "Estonia", "Finland", "France", "Germany", "Greece", "Hungary", "Ireland", "Italy",
+        "Latvia", "Lithuania", "Luxembourg", "Malta", "Netherlands", "Poland", "Portugal",
+        "Romania", "Slovakia", "Slovenia", "Spain", "Sweden",
+        "United Kingdom of Great Britain and Northern Ireland")
+
+train_clean %>%
+  filter(Country %in% eu) %>%
+  distinct(Country, Status) %>%
+  count(Status)
+
+train_clean %>%
+  filter(Country %in% c(eu, "Canada", "United States of America"), Status == "Developing") %>%
+  distinct(Country)
+```
+
+24 of the 28 EU members are labeled Developed, but Estonia, Finland, France and Greece are labeled Developing. So is Canada, while the United States is Developed. Israel and the Republic of Korea are also labeled Developing; without a stated definition, we only correct the clear inconsistencies, recoding five countries as developed.
+
+```{r}
+mislabeled <- c("Canada", "Estonia", "Finland", "France", "Greece")
+sum(train_clean$Country %in% mislabeled)   # rows affected
+
+train_clean <- train_clean %>%
+  mutate(Status = ifelse(Country %in% mislabeled, "Developed", Status))
+```
+
+### Country and Year
+
+```{r country-share}
+train_clean %>%
+  group_by(Country) %>%
+  mutate(country_mean = mean(Life.expectancy)) %>%
+  ungroup() %>%
+  summarise(share_between_countries =
+              1 - sum((Life.expectancy - country_mean)^2) /
+                  sum((Life.expectancy - mean(Life.expectancy))^2))
+
+# Share of test rows whose country also appears in the training data
+mean(test$Country %in% train_clean$Country)
+```
+
+93% of the variation in life expectancy lies between countries, and only 7% within them over time. Rows from the same country are therefore far from independent. Because the train/test split was random by row, 99.3% of test rows come from countries that also appear in training. As a 183-level factor, Country would dominate a model and a model would memorize countries instead of learning from the health and economic predictors, leaving it likely extremely innacurate if a new country was introduced.
+
+Therefore, we decide that country is not a predictor. It is used for grouping, both when filling in missing values and for country-grouped cross-validation. Year stays as a predictor.
+
+## The cleaned dataset
+```{r}
+before <- train %>%
+  select(-X) %>%
+  filter(!is.na(Life.expectancy), Life.expectancy <= 83.7)
+
+changes <- data.frame(
+  variable = c("Adult.Mortality", "Hepatitis.B", "Polio", "Diphtheria", "BMI",
+               "Income.composition.of.resources", "Schooling"),
+  rule     = c("below 40", "below 10", "below 10", "below 10", "below 9",
+               "exactly 0", "exactly 0"))
+changes$values_set_to_missing <- sapply(changes$variable, function(v)
+  sum(!is.na(before[[v]]) & is.na(train_clean[[v]])))
+kable(changes)
+
+dim(train_clean)
+```
+
+In addition to those values, 43 rows were dropped (2 with no response and 41 impossible life expectancy values), the row index, percentage.expenditure, Population and infant.deaths columns were dropped, Status was corrected for 35 rows, and the thinness column was renamed. The cleaned training data has 1,720 rows and 19 columns.
+
+
+## Variable definitions after cleaning
+
+| **Attribute** | **Type** | **UnitOfMeasure** | **Meaning** | **After cleaning** |
+| --- | --- | --- | --- | --- |
+| Country | Nominal | None | Country (183 after cleaning) | Kept for grouping only (filling in missing values, grouped cross-validation); not a predictor |
+| Year | Interval | Calendar year | Year of observation, 2000-2015 | Kept as a predictor |
+| Status | Nominal | None | Developed or Developing status | Canada, Estonia, Finland, France and Greece recoded as Developed |
+| Life.expectancy | Ratio | Years | Life expectancy at birth (response variable) | 43 rows dropped (2 missing, 41 impossible values above 83.7) |
+| Adult.Mortality | Ratio | Per 1,000 population | Probability of dying between ages 15 and 60, per 1,000 population | Values below 40 set to missing; other corrupted values left as they are |
+| infant.deaths | Ratio | Count (apparently thousands) | Number of infant deaths (a count, not a rate) | Dropped: near-duplicate of under-five deaths |
+| Alcohol | Ratio | Litres of pure alcohol per capita (age 15+) | Recorded alcohol consumption per capita (15+) | Unchanged |
+| percentage.expenditure | Ratio | Unknown | An unknown quantity derived from GDP (not a percentage) | Dropped |
+| Hepatitis.B | Ratio | Percent of 1-year-olds | Hepatitis B (HepB) immunization coverage among 1-year-olds | Values below 10 set to missing |
+| Measles | Ratio | Count of reported cases | Number of reported measles cases (a count, not a rate) | Kept as a count; likely needs a log scale |
+| BMI | Ratio | Percent of adults | Percentage of adults who are overweight (not an average BMI) | Values below 9 set to missing |
+| under.five.deaths | Ratio | Count (apparently thousands) | Number of deaths of children under five (a count, not a rate) | Kept as a count; likely needs a log scale |
+| Polio | Ratio | Percent of 1-year-olds | Polio (Pol3) immunization coverage among 1-year-olds | Values below 10 set to missing |
+| Total.expenditure | Ratio | Percent | General government expenditure on health as a percentage of total government expenditure | Unchanged |
+| Diphtheria | Ratio | Percent of 1-year-olds | Diphtheria tetanus toxoid and pertussis (DTP3) immunization coverage among 1-year-olds | Values below 10 set to missing |
+| HIV.AIDS | Ratio | Per 1,000 live births | Deaths per 1,000 live births due to HIV/AIDS (ages 0-4) | Unchanged |
+| GDP | Ratio | US dollars | Gross Domestic Product per capita | Kept as a column but left out of the candidate predictors; sensitivity check only |
+| Population | Ratio | People | Population of the country | Dropped |
+| thinness.10.19.years | Ratio | Percent | Prevalence of thinness among children and adolescents, ages 10 to 19 | Renamed from thinness..1.19.years; corrupted values left as they are |
+| thinness.5.9.years | Ratio | Percent | Prevalence of thinness among children, ages 5 to 9 | Unchanged; corrupted values left as they are |
+| Income.composition.of.resources | Interval | Index from 0 to 1 | UN Human Development Index (HDI), partly calculated from life expectancy | Zeros set to missing |
+| Schooling | Ratio | Years | UN expected years of schooling | Zeros set to missing |
