@@ -642,7 +642,7 @@ mean(complete.cases(candidate_data))
 Missing values still remain an issue in the cleaned training data (only 45% of values are non-empty). Since observations from the same country are likely to be similar, we replace missing values with the mean of the available values for that predictor within the same country. If no values are available within a country, we use the overall training mean.
 
 ```{r}
-train_imputed <- train_clean %>%
+train_final <- train_clean %>%
   select(-GDP, -Income.composition.of.resources) %>%
   group_by(Country) %>%
   mutate(across(
@@ -655,10 +655,10 @@ train_imputed <- train_clean %>%
     ~ ifelse(is.na(.x), mean(.x, na.rm = TRUE), .x)
   ))
 
-colSums(is.na(train_imputed))
-dim(train_imputed)
+colSums(is.na(train_final))
+dim(train_final)
 ```
-This got rid of all the missing values, but using country-specific means as replacements may artficially reduce variability for some of the predictors, which is a limitation to keep in mind during model analysis.
+This got rid of all the missing values, but using country-specific means as replacements may artficially reduce variability for some of the predictors, which is a limitation to keep in mind during model analysis. This is now the final version of the training data to use for model analysis.
 
 ## EDA Conclusion
 
