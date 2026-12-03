@@ -639,7 +639,7 @@ sum(complete.cases(candidate_data))
 
 mean(complete.cases(candidate_data))
 ```
-Missing values still remain an issue in the cleaned training data (only 45% of values are non-empty). Since observations from the same country are likely to be similar, we replace missing numerical predictor values with the mean of the available values for that predictor within the same country. If no values are available within a country, we use the overall training mean.
+Missing values still remain an issue in the cleaned training data (only 45% of values are non-empty). Since observations from the same country are likely to be similar, we replace missing values with the mean of the available values for that predictor within the same country. If no values are available within a country, we use the overall training mean.
 
 ```{r}
 train_imputed <- train_clean %>%
