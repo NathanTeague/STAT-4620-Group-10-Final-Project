@@ -1,5 +1,5 @@
 ---
-title: "Stats 4202 Group 10 Final Project"
+title: "Stats 4620 Group 10 Final Project"
 output: html_document
 date: "2026-12-02"
 ---
@@ -27,7 +27,7 @@ test  <- read.csv("test.csv", header = TRUE)
 
 ## Data Introduction
 
-The Life Expectancy data set comes from the World Health Organization (WHO) and provides various health related statistics for countries from 2000-2015 which we can utilize to predict life expectancy. These statistics include immunization related factors, mortality factors, economical factors, and social factors. The WHO data set contains 2938 rows for 193 countries, of which our training data set contains 185 countries and 1763 rows. There are 23 columns, of which the first column is a row classifier and the fifth column is life expectancy, our response variable. That leaves 21 potential predictors. They are listed below, with meaning and units as described by the data source. Some Keggle definitions provided are, as discussed later, inaccurate.
+The Life Expectancy data set comes from the World Health Organization (WHO) and provides various health related statistics for countries from 2000-2015 which we can utilize to predict life expectancy. These statistics include immunization related factors, mortality factors, economical factors, and social factors. The WHO data set contains 2938 rows for 193 countries, of which our training data set contains 185 countries and 1763 rows. There are 23 columns, of which the first column is a row classifier and the fifth column is life expectancy, our response variable. That leaves 21 potential predictors. They are listed below, with meaning and units as described by the data source. Some Kaggle definitions provided are, as discussed later, inaccurate.
 
 
 | **Attribute** | **Type** | **UnitOfMeasure** | **Meaning** |
@@ -574,3 +574,95 @@ In addition to those values, 43 rows were dropped (2 with no response and 41 imp
 | thinness.5.9.years | Ratio | Percent | Prevalence of thinness among children, ages 5 to 9 | Unchanged; corrupted values left as they are |
 | Income.composition.of.resources | Interval | Index from 0 to 1 | UN Human Development Index (HDI), partly calculated from life expectancy | Zeros set to missing |
 | Schooling | Ratio | Years | UN expected years of schooling | Zeros set to missing |
+
+## Multicollinearity Heat Map for All Predictors (Cleaned)
+
+```{r, fig.width=10, fig.height=8, fig.cap="Correlation matrix of numerical candidate predictors. Colors and numerical values indicate the direction and strength of pairwise correlations."}
+cor_matrix <- train_clean %>%
+  select(where(is.numeric),
+         -Life.expectancy,
+         -GDP,
+         -Income.composition.of.resources) %>%
+  cor(use = "pairwise.complete.obs")
+
+ggcorrplot(cor_matrix, lab = TRUE, lab_size = 2.5)
+```
+
+The strongest correlations are the positive ones between thinness.5.9.years and thinness.10.19.years as well as between Diphtheria and Polio. Other notable strong correlations occur between Diphtheria and Hepatitis.B (positive), Polio and Hepatitis.B (positive), Schooling and BMI (positive), thinness.5.9.years and BMI (negative), and thinness.10.19.years and BMI (negative). There are many relatively weak/moderate correlations present as well. Since there are several instances of relatively high multicollinearity between predictors, ridge regression or LASSO regression may be better model choices since high multicollinearity can lead to unstable coefficient estimates in multiple linear regression. Ridge regression and LASSO are better equipped to handle this because of their use of penalty terms. 
+
+## Predictor-Response Relationships
+
+```{r}
+response_cor <- train_clean %>%
+  select(where(is.numeric),
+         -GDP,
+         -Income.composition.of.resources) %>%
+  cor(use = "pairwise.complete.obs")
+
+sort(response_cor[, "Life.expectancy"], decreasing = TRUE)
+```
+The predictors most correlated with the response variable of Life.expectancy seem to be Schooling (positive), BMI (positive), and Adult.Mortality (negative). The more moderate correlations include Polio (positive), Diphtheria (positive), and HIV.AIDS (negative). Moderate to high correlations indicates that these variables may be useful to include in the model, whereas the predictors with weaker correlations may not be as relevant or tell us as much about Life.expectancy.
+
+```{r, fig.width=10, fig.height=10, fig.cap="Scatterplots of life expectancy against each numerical candidate predictor. Each point represents a country-year observation."}
+train_clean %>%
+  select(where(is.numeric),
+         -GDP,
+         -Income.composition.of.resources) %>%
+  pivot_longer(-Life.expectancy,
+               names_to = "Predictor",
+               values_to = "Value") %>%
+  ggplot(aes(x = Value, y = Life.expectancy)) +
+  geom_point(alpha = 0.3, size = 0.8) +
+  facet_wrap(~ Predictor, scales = "free_x", ncol = 4)
+```
+We already knew that Adult.Mortality and Life.expectancy seem to be strongly negatively correlated. These scatterplots visually illustrate the nature of the correlations described above between Life.expectancy and each individual predictor in our cleaned training data. For instance, Adult.Mortality and Schooling seem to have relatively linear relationships with Life.expectancy, whereas HIV.AIDS seems to have a more negative exponential relationship with the response variable. Alcohol, measles, and Total.expenditure don't seem to have particularly linear relationships either. Due to the presence of potentially nonlinear relationships, regression trees may be a good model choice.
+
+
+```{r, fig.cap="Distribution of life expectancy by country development status."}
+ggplot(train_clean, aes(x = Status, y = Life.expectancy)) +
+  geom_boxplot()
+```
+We used a boxplot for the Status variable because it is categorical. According to the boxplots, Developed countries have a higher median life expectancy than developing countries, and the lowest life expectancies are significantly higher than in developing countries as well. This indicates that status may be a useful variable since whether or not the country is developed or developing seems like it may have an impact on Life.expectancy.
+
+## Missing Values After Cleaning
+
+We reassess the proportion of missing values among the candidate predictors after cleaning the training data.
+
+```{r}
+candidate_data <- train_clean %>%
+  select(-Country, -GDP, -Income.composition.of.resources)
+
+sort(round(100 * colMeans(is.na(candidate_data)), 2),
+     decreasing = TRUE)
+
+sum(complete.cases(candidate_data))
+
+mean(complete.cases(candidate_data))
+```
+Missing values still remain an issue in the cleaned training data (only 45% of values are non-empty). Since observations from the same country are likely to be similar, we replace missing numerical predictor values with the mean of the available values for that predictor within the same country. If no values are available within a country, we use the overall training mean.
+
+```{r}
+train_imputed <- train_clean %>%
+  select(-GDP, -Income.composition.of.resources) %>%
+  group_by(Country) %>%
+  mutate(across(
+    c(where(is.numeric), -Life.expectancy, -Year),
+    ~ ifelse(is.na(.x), mean(.x, na.rm = TRUE), .x)
+  )) %>%
+  ungroup() %>%
+  mutate(across(
+    c(where(is.numeric), -Life.expectancy, -Year),
+    ~ ifelse(is.na(.x), mean(.x, na.rm = TRUE), .x)
+  ))
+
+colSums(is.na(train_imputed))
+dim(train_imputed)
+```
+This got rid of all the missing values, but using country-specific means as replacements may artficially reduce variability for some of the predictors, which is a limitation to keep in mind during model analysis.
+
+## EDA Conclusion
+
+Based on our EDA, we believe that ridge regression, LASSO, and regression trees are valid model choices to investigate. The presence of multicollinearity led us to not choose multiple linear regression, especially since ridge regression and LASSO account for it better. Regression trees would help us investigate some of the nonlinear relationships between some of the predictors and the response variable.
+
+
+
