@@ -737,7 +737,7 @@ $$
 \sum_{m=1}^{|T|}\sum_{x_i\in R_m}(y_i-\bar{y}_m)^2 + \alpha|T|
 $$
 
-$\alpha$ is the penalty parameter that controls the tradeoff between the fit and complexity. For the model below, it will be chosen using cross validation. The greater the value of $\alpha$, the simpler the regression tree.
+$\alpha$ is the penalty parameter that controls the tradeoff between the fit and complexity. For the model below, it will be chosen using the one-standard-error rule. The greater the value of $\alpha$, the simpler the regression tree.
 
 ### Regression Tree Assumptions
 
