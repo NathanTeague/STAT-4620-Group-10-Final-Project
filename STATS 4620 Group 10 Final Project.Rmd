@@ -14,6 +14,8 @@ library(yardstick)
 library(dplyr)
 library(tidyr)
 library(knitr)
+library(rpart)
+library(rpart.plot)
 
 knitr::opts_chunk$set(message = FALSE, warning = FALSE, fig.align = "center")
 theme_set(theme_minimal(base_size = 11))
@@ -178,7 +180,7 @@ train %>%
   filter(!is.na(Life.expectancy)) %>%
   count(LifeExpectancy = floor(Life.expectancy)) %>%
   filter(LifeExpectancy %in% c(49:51, 59:61, 69:71, 79:81)) %>%
-  kable()
+  kable(align = c('l', 'r'))
 ```
 
 ```{r le-histogram, fig.width = 8, fig.height = 3.5}
@@ -197,6 +199,9 @@ We decided to drop the 2 rows with no response as well as the 41 rows above 83.7
 
 ```{r}
 train_clean <- train %>%
+  select(-X) %>%
+  filter(!is.na(Life.expectancy), Life.expectancy <= 83.7)
+test_clean <- test %>%
   select(-X) %>%
   filter(!is.na(Life.expectancy), Life.expectancy <= 83.7)
 ```
@@ -230,6 +235,8 @@ sum(train_clean$Adult.Mortality < 40)   # values affected
 
 train_clean <- train_clean %>%
   mutate(Adult.Mortality = ifelse(Adult.Mortality < 40, NA, Adult.Mortality))
+test_clean <- test_clean %>%
+  mutate(Adult.Mortality = ifelse(Adult.Mortality < 40, NA, Adult.Mortality))
 ```
 
 ### Vaccination coverage (Hepatitis B, Polio, Diphtheria)
@@ -257,6 +264,10 @@ We decide to set coverage below 10% to missing for all three vaccines.
 colSums(train_clean[c("Hepatitis.B", "Polio", "Diphtheria")] < 10, na.rm = TRUE)   # values affected
 
 train_clean <- train_clean %>%
+  mutate(Hepatitis.B = ifelse(Hepatitis.B < 10, NA, Hepatitis.B),
+         Polio       = ifelse(Polio < 10, NA, Polio),
+         Diphtheria  = ifelse(Diphtheria < 10, NA, Diphtheria))
+test_clean <- test_clean %>%
   mutate(Hepatitis.B = ifelse(Hepatitis.B < 10, NA, Hepatitis.B),
          Polio       = ifelse(Polio < 10, NA, Polio),
          Diphtheria  = ifelse(Diphtheria < 10, NA, Diphtheria))
@@ -290,6 +301,8 @@ sum(train_clean$BMI < 9, na.rm = TRUE)   # values affected
 
 train_clean <- train_clean %>%
   mutate(BMI = ifelse(BMI < 9, NA, BMI))
+test_clean <- test_clean %>%
+  mutate(BMI = ifelse(BMI < 9, NA, BMI))
 ```
 
 ### Thinness (ages 10-19 and 5-9)
@@ -308,6 +321,8 @@ The column name `thinness..1.19.years` is also a typo: the WHO measure covers ag
 
 ```{r thin-rename}
 train_clean <- train_clean %>%
+  rename(thinness.10.19.years = thinness..1.19.years)
+test_clean <- test_clean %>%
   rename(thinness.10.19.years = thinness..1.19.years)
 ```
 
@@ -330,6 +345,10 @@ We set values of 0 to missing.
 
 ```{r hdi-fix}
 train_clean <- train_clean %>%
+  mutate(Income.composition.of.resources = ifelse(Income.composition.of.resources == 0, NA,
+                                                  Income.composition.of.resources),
+         Schooling = ifelse(Schooling == 0, NA, Schooling))
+test_clean <- test_clean %>%
   mutate(Income.composition.of.resources = ifelse(Income.composition.of.resources == 0, NA,
                                                   Income.composition.of.resources),
          Schooling = ifelse(Schooling == 0, NA, Schooling))
@@ -370,6 +389,7 @@ We decide to drop the column because of the high correlation to GDP and because 
 
 ```{r}
 train_clean <- train_clean %>% select(-percentage.expenditure)
+test_clean <- test_clean %>% select(-percentage.expenditure)
 ```
 
 ### GDP Problem
@@ -444,6 +464,7 @@ Hungary has about 10 million people, but its recorded values range from 123 to 1
 
 ```{r}
 train_clean <- train_clean %>% select(-Population)
+test_clean <- test_clean %>% select(-Population)
 ```
 
 ### Infant deaths, under-five deaths and measles
@@ -475,6 +496,7 @@ We decide to drop infant.deaths as its a near duplicate of under-five deaths. We
 
 ```{r counts-drop}
 train_clean <- train_clean %>% select(-infant.deaths)
+test_clean <- test_clean %>% select(-infant.deaths)
 ```
 
 ### Status
@@ -505,6 +527,8 @@ mislabeled <- c("Canada", "Estonia", "Finland", "France", "Greece")
 sum(train_clean$Country %in% mislabeled)   # rows affected
 
 train_clean <- train_clean %>%
+  mutate(Status = ifelse(Country %in% mislabeled, "Developed", Status))
+test_clean <- test_clean %>%
   mutate(Status = ifelse(Country %in% mislabeled, "Developed", Status))
 ```
 
@@ -655,6 +679,19 @@ train_final <- train_clean %>%
     ~ ifelse(is.na(.x), mean(.x, na.rm = TRUE), .x)
   ))
 
+test_final <- test_clean %>%
+  select(-GDP, -Income.composition.of.resources) %>%
+  group_by(Country) %>%
+  mutate(across(
+    c(where(is.numeric), -Life.expectancy, -Year),
+    ~ ifelse(is.na(.x), mean(.x, na.rm = TRUE), .x)
+  )) %>%
+  ungroup() %>%
+  mutate(across(
+    c(where(is.numeric), -Life.expectancy, -Year),
+    ~ ifelse(is.na(.x), mean(.x, na.rm = TRUE), .x)
+  ))
+
 colSums(is.na(train_final))
 dim(train_final)
 ```
@@ -664,5 +701,156 @@ This got rid of all the missing values, but using country-specific means as repl
 
 Based on our EDA, we believe that ridge regression, LASSO, and regression trees are valid model choices to investigate. The presence of multicollinearity led us to not choose multiple linear regression, especially since ridge regression and LASSO account for it better. Regression trees would help us investigate some of the nonlinear relationships between some of the predictors and the response variable.
 
+## Model Analysis: Regression Tree
 
+### Regression Tree Motivation
 
+Life expectancy is a continuous response variable that may have nonlinear relationships with its predictors. Regression trees are suited for investigating data that includes binary variables and non-binary variables; the model can account for the status predictor that has a noticeable impact on life expectancy. Additionally, over-fitting the model with a large number of predictors can be mitigated with pruning. The ambiguity of the data, as shown by the EDA, makes it clear that units are an issue for interpretation. Regression trees do not require standardization of units. The end result is a visual model that will be easy to interpret.
+
+A regression tree has a similar structure as a ridge regression or LASSO model, which means that interpretation between the models can provide additional insight that might be unnoticed with only one.
+
+### Regression Tree Mathematical Description
+
+A $p$-dimensional predictor space is split into $M$ subregions $R_1,\dots,R_M$. Each region $R_m$ the response is predicted with the sample mean of the region, $\bar{y}_m = \frac{1}{n_m}\sum_{x_i\in R}y_i$. The mean response is modeled using a piecewise constant response surface,
+
+$$
+\hat{f}(m) = \sum_{m=1}^M\bar{y}_m\mathcal{I}(x\in R_m),\quad \mathcal{I}(x\in R_m) = \begin{cases}1, &\text{if } x \text{ maps to region }R_m,\\
+0, &\text{o/w.}
+\end{cases}
+$$
+
+Regions are determined at each node using a splitting variable $X_j$ and a split point $s$ to achieve the best fit:
+
+$$
+R_1(j,s) = \{X\mid X_j\leq s\}\quad \text{and}\quad R_2(j,s) = \{X\mid X > s\}
+$$
+
+The splitting criterion used to achieve the best fit are found as the solution to the following:
+
+$$
+\min_{j,s} \left[\sum_{x_i\in R_1(j,s)}(y_i-\bar{y}_1)^2+\sum_{x_i\in R_2(j,s)}(y_i-\bar{y}_2)^2\right]
+$$
+
+After the tree has been created, it must be pruned to increase readability and reduce unneeded complexity. Cost-complexity pruning is done based on the number of terminal nodes in the tree. Starting with the full tree $T^*$, the tree is pruned to find a subtree $T$ that minimizes
+
+$$
+\sum_{m=1}^{|T|}\sum_{x_i\in R_m}(y_i-\bar{y}_m)^2 + \alpha|T|
+$$
+
+$\alpha$ is the penalty parameter that controls the tradeoff between the fit and complexity. For the model below, it will be chosen using cross validation. The greater the value of $\alpha$, the simpler the regression tree.
+
+### Regression Tree Assumptions
+
+As a regression tree is non-parametric, there are very few assumptions that must be made. Linearity, normally distributed residuals, homoskedasticity, and smoothness are not required assumptions to model a regression tree.
+
+### Regression Tree Model
+
+The code below will use the rpart() function from the rpart library to generate an initial regression tree model. The response variable will be Life.expectancy and the predictors will be Hepatitis.B, Adult.Mortality, BMI, Total.expenditure, Alcohol, Schooling, Polio, Diptheria, thinness.10.19.years, thinness.5.9.years, Year, Status, Measles, under.five.deaths, and HIV.AIDS. After the model is generated, it will be plotted using the rpart.plot function. The tree is rather large thanks to the small cp value of 0.001.
+
+```{r}
+fit_tree <- rpart(Life.expectancy ~ Hepatitis.B+Adult.Mortality+BMI+
+                   Total.expenditure+Alcohol+Schooling+Polio+Diphtheria+
+                   thinness.10.19.years+thinness.5.9.years+Year+Status+
+                   Measles+under.five.deaths+HIV.AIDS, data= train_final,
+                  method = 'anova', control = rpart.control(cp = 0.001))
+```
+
+```{r}
+rpart.plot(fit_tree, type=2, extra=0, fallen.leaves=FALSE, varlen=10,digits=3)
+```
+
+Now that the tree has been generated, a cost-complexity table will be created to investigate the number of splits, the training error, the cross validated error, and the standard error of the cross-validated error. The table will be omitted, but a plot of the table's contents is shown below.
+
+```{r}
+plotcp(fit_tree)
+```
+
+The complexity parameter plot above displays the estimated cross-validation error for each subtree (the points), the relative cross validation error over the splits (the line), and the minimum cross validation error plus one standard error (the dashed line). The plot shows that the cross validation error goes down by a large magnitude over the first few splits. As more splits are added, the cross validation error begins to flatten out; therefore, the addition of the splits does not provide meaningful results. The tree can be pruned quite a bit without significant impact to the reduction of cross validation error.
+
+To choose how many splits to retain, the "one-standard-error rule" will be used. This picks the first tree who is within one standard error of the minimum.
+
+```{r}
+cpt <- fit_tree$cptable
+best <- which.min(cpt[,"xerror"])
+one_se <- cpt[best, "xerror"] + cpt[best, "xstd"]
+cp.1se <- cpt[min(which(cpt[, "xerror"] <= one_se)), "CP"]
+cp.1se
+```
+
+The minimum complexity parameter is $0.001593744$. This value can be used with the prune() function to find the pruned tree.
+
+```{r}
+fit_pruned <- prune(fit_tree, cp = cp.1se)
+```
+
+```{r}
+rpart.plot(fit_pruned, type=2, extra=0, fallen.leaves=FALSE, varlen=10,digits=3,
+           tweak=1.2)
+```
+
+```{r}
+sum(fit_tree$frame$var=="<leaf>")
+sum(fit_pruned$frame$var=="<leaf>")
+```
+
+The pruned regression tree ends up with 23 terminal nodes, which is 10 less than the original tree's count. This pruned regression tree can be used to generate predictions for life expectancy based on the test data.
+
+```{r}
+pruned_mse <- mean((test_final$Life.expectancy-
+                      predict(fit_pruned,newdata=test_final))^2)
+pruned_mse
+sqrt(pruned_mse)
+```
+
+The MSE of the pruned tree fit is $7.153982 \text{ years}^2$. The root mean squared error is therefore $2.674693$ years. An RMSE of $2.674693$ years indicates that the typical prediction done by the pruned tree has an error of approximately $2.674693$ years.
+
+The following is an investigation of residuals against predicted values:
+
+```{r}
+pruned_pred <- predict(fit_pruned, newdata=test_final)
+resids <- test_final$Life.expectancy - pruned_pred
+
+plot(pruned_pred, resids, pch=19, xlab="Predicted Life Expectancy",
+     ylab="Residuals",main="Pruned Tree Residuals")
+abline(h=0,col="darkred",lwd=2,lty=2)
+```
+
+The residuals are approximately centered around zero, with some ages displaying overestimation such as around 58-59.
+
+```{r}
+plot(test_final$Life.expectancy, pruned_pred, pch=20,
+     xlab="Observed Life Expectancy", ylab="Predicted Life Expectancy",
+     main="Observed vs. Predicted")
+abline(a=0,b=1,col="darkred",lwd=2)
+```
+
+The model appears to perform in a consistent manner across the range of life expectancy observations as the points seem centered around the linear equation.
+
+```{r}
+hist(resids, breaks=30, main="Distribution of Residuals",
+     xlab="Residuals (years)")
+```
+
+The residual distribution appears to have very little skew, which supports low prediction bias.
+
+```{r}
+importance <- fit_pruned$variable.importance
+importance <- round(100 * importance / sum(importance),2)
+importance
+```
+
+HIV/AIDS and adult mortality have the greatest variable importance for creating predictions with the pruned tree; together, they make up for $56.87\%$ of the variable importance. Schooling is the third most important, adding it to the first two makes up $68.39\%$ of the variable importance. Adding BMI, Polio, and Diphtheria gives a combined total of $94.07\%$ variable importance in the top 6 predictors. This means that predictions using this model rely mostly upon mortality, disease, and education predictors to make an estimation.
+
+The pruned regression tree model can be compared with a simpler model to determine whether the added complexity of creating a pruned tree is worth it. A basic model would be one where the mean of life expectancy in the training data is used as the prediction.
+
+```{r}
+pred_mean <- mean(train_final$Life.expectancy)
+mse_mean <- mean((test_final$Life.expectancy-pred_mean)^2)
+1 - pruned_mse / mse_mean
+```
+
+The pruned regression tree model reduces mean squared prediction error by $91.5\%$ compared to the mean model. The regression tree model is worth the extra work due to its performance in comparison with the simpler model.
+
+### Regression Tree Summary
+
+Ten-fold cross validation was used to evaluate a baseline model which was further pruned using the one-standard-error rule to find an adequate parsimonious model. The pruned regression tree contained 23 terminal nodes and had a cross-validation MSE of approximately $7.15 \text{ years}^2$. The RMSE for the fitted model was therefore $2.67$ years.
