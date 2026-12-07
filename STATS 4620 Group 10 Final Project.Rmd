@@ -16,6 +16,7 @@ library(tidyr)
 library(knitr)
 library(rpart)
 library(rpart.plot)
+library(glmnet)
 
 knitr::opts_chunk$set(message = FALSE, warning = FALSE, fig.align = "center")
 theme_set(theme_minimal(base_size = 11))
@@ -854,3 +855,112 @@ The pruned regression tree model reduces mean squared prediction error by $91.5\
 ### Regression Tree Summary
 
 Ten-fold cross validation was used to evaluate a baseline model which was further pruned using the one-standard-error rule to find an adequate parsimonious model. The pruned regression tree contained 23 terminal nodes and had a cross-validation MSE of approximately $7.15 \text{ years}^2$. The RMSE for the fitted model was therefore $2.67$ years.
+
+## Model Analysis: Ridge Regression
+
+### Ridge Regression Motivation
+
+The EDA revealed substantial multicollinearity among the predictors, most notably between Polio and Diphtheria (r = 0.97) and between thinness.5.9.years and thinness.10.19.years (r = 0.93). This makes ordinary least squares (OLS) coefficient estimates unstable and highly variable. Ridge regression addresses this by adding a penalty that shrinks coefficients toward zero, trading a small amount of bias for a large reduction in variance and keeping correlated predictors from taking on large, opposite-signed coefficients. Because life expectancy is likely influenced by many overlapping health, education, and economic factors, and several predictors (such as Adult.Mortality and Schooling) have roughly linear relationships with the response, a penalized linear model that retains all predictors is a good choice. The penalty also removes the need to manually decide which correlated predictors to drop.
+
+### Ridge Regression Mathematical Description
+
+Let $y_i$ be the life expectancy of observation i=1,...n and let $x_i = (xi1,...,xip)^T$ be the vector of p predictors. Ridge regression assumes a linear model.
+
+$y_i = \beta_0 + \sum_{j=1}^{p}\beta_j x_{ij} + \varepsilon_i.$
+
+Ordinary least squares estimates the coefficients by minimizing the residual sum of squares (RSS). Ridge regression modifies OLS by introducing a penalty term into the RSS function. This corrects the high value coefficients estimates that occur when predictors are highly correlated. So, ridge regression minimizes the residual sum of squares plus a penalty on the size of the coefficients. 
+
+Penalty Formulation: minimize RSS + $\lambda\sum_{j=1}^{p}\beta^2_j$
+
+$\hat{\beta}_{ridge} = arg min_\beta \sum_{i=1}^{n}(y_i-\beta_0-\sum_{j=1}^{p}\beta_jx_{ij})^2+\lambda\sum_{j=1}^{p}\beta^2_j$
+
+Constraint Formulation: minimize RSS subject to $\sum_{j=1}^{p}\beta^2_j \le s$
+
+$\hat{\beta}_{ridge} = arg min_\beta \sum_{i=1}^{n}(y_i-\beta_0-\sum_{j=1}^{p}\beta_jx_{ij})^2$ subject to $\sum_{j=1}^{p}\beta^2_j \le s$
+
+The tuning parameter $\lambda \ge 0$ controls the trade off between fit and shrinkage. When $\lambda = 0$, ridge regression is equivalent to OLS. As $\lambda \to \infty$, all coefficients shrink toward zero (but are never set exactly to zero) and the model approaches the intercept only model. As $\lambda$ increases, bias increases and variance decreases, so a moderate $\lambda$ can minimize prediction error.
+
+$\lambda$ is chosen by $K$-fold cross-validation. The cross-validated MSE is computed over a multiple $\lambda$ values and the $\lambda$ chosen is the one that minimizes it. 
+
+Let $y = (y_1, \dots, y_n)^T$ be the response vector, centered to have mean zero, and let $X$ be the $n \times p$ matrix of standardized predictors.
+
+Closed form solution: $\hat{\beta}^{ridge} = (X^T X + \lambda I)^{-1} X^T y$
+
+When predictors are highly correlated, $X^T X$ is nearly singular and the OLS estimates are unstable. Adding $\lambda I$ makes the matrix invertible and numerically stable, which stabilizes the coefficient estimates.
+
+The ridge penalty depends on the size of the coefficients, and coefficient size depends on the units of each predictor. To make the penalty treat all predictors equally, each predictor is standardized to have mean zero and standard deviation one before fitting.
+
+$\tilde{x}_{ij} = \frac{x_{ij} - \bar{x}_j}{s_j}$
+
+where $\bar{x}_j$ and $s_j$ are the mean and standard deviation of predictor $j$ in the training data. The same training means and standard deviations are used to scale the test data. The intercept $\beta_0$ is not penalized
+
+### Ridge Regression Assumptions
+
+Ridge regression assumes that the mean of life expectancy is approximately a linear function of the predictors and that the errors $\varepsilon_i$ are independent with mean zero and constant variance $\sigma^2$. It does not require the predictors to be uncorrelated and it does not require normally distributed errors to estimate the coefficients. Rows from the same country are not independent, which is a limitation of this model.
+
+### Ridge Regression Model
+
+```{r}
+x_train <- model.matrix(Life.expectancy ~ . - Country, data = train_final)[, -1]
+y_train <- train_final$Life.expectancy
+x_test  <- model.matrix(Life.expectancy ~ . - Country, data = test_final)[, -1]
+y_test  <- test_final$Life.expectancy
+
+K <- 10
+countries <- unique(train_final$Country)
+countryFold <- sample(rep(1:K, length.out = length(countries)))
+names(countryFold) <- countries
+foldid <- unname(countryFold[train_final$Country])
+
+cv_ridge <- cv.glmnet(x_train, y_train, alpha = 0, foldid = foldid)
+
+cv_ridge$lambda.min
+cv_ridge$lambda.1se
+plot(cv_ridge)
+```
+
+```{r}
+pred_min <- predict(cv_ridge, newx = x_test, s = "lambda.min")
+pred_1se <- predict(cv_ridge, newx = x_test, s = "lambda.1se")
+
+mse_min <- mean((y_test - pred_min)^2)
+mse_1se <- mean((y_test - pred_1se)^2)
+
+mse_min
+mse_1se
+```
+```{r}
+coef(cv_ridge, s = "lambda.1se")
+```
+
+
+```{r}
+resids <- y_test - as.numeric(pred_1se)
+
+plot(as.numeric(pred_1se), resids, pch = 19,
+     xlab = "Predicted Life Expectancy", ylab = "Residuals",
+     main = "Ridge Residuals")
+abline(h = 0, col = "red", lwd = 2, lty = 2)
+
+plot(y_test, as.numeric(pred_1se), pch = 20,
+     xlab = "Observed Life Expectancy", ylab = "Predicted Life Expectancy",
+     main = "Observed vs. Predicted")
+abline(a = 0, b = 1, col = "red", lwd = 2)
+
+hist(resids, breaks = 30, main = "Distribution of Residuals",
+     xlab = "Residuals (years)")
+```
+
+### Ridge Regression Summary
+
+## Model Analysis: LASSO
+
+### LASSO Motivation
+
+### LASSO Mathematical Description
+
+### LASSO Assumptions
+
+### LASSO Model
+
+### LASSO Summary
