@@ -970,7 +970,7 @@ hist(resids, breaks = 30, main = "Distribution of Residuals",
 ```
 Overall, the diagnostics show that the ridge model predicts well for most observations but has some weaknesses. Errors are small and centered near zero for countries with high life expectancy, but the spread is larger in the middle and lower ranges, the constant variance assumption is not fully met, and a small number of large over predictions produce a long left tail. These patterns suggest that a purely linear model does not capture all of the relationship between the predictors and life expectancy, which is consistent with the ridge model's higher test MSE compared to the pruned regression tree.
 
-### Ridge Regression Summary
+### Ridge Regression Summary 
 
 Ridge regression was fit using country grouped 10-fold cross-validation, with $\lambda$ chosen to minimize the cross validated MSE. On the test set, the model had an MSE of $11.285 \text{ years}^2$. Schooling and HIV.AIDS had the largest effects, which agrees with the regression tree. The residuals were centered near zero for most observations, but their spread was not constant, and a few large over predictions created a long left tail which suggests a linear model misses some of the relationship.
 
@@ -978,10 +978,86 @@ Ridge regression was fit using country grouped 10-fold cross-validation, with $\
 
 ### LASSO Motivation
 
+The EDA found substantial multicollinearity among the predictors, like ridge regression, ordinary least squares would give unstable coefficient estimates. LASSO addresses this with a penalty that shrinks coefficients toward zero. Unlike ridge regression, the penalty can set coefficients exactly to zero so LASSO also performs variable selection. This is useful here because several predictors like Measles, Year, Total.expenditure, and Hepatitis.B have weak correlations with life expectancy and may add little once the other predictors are in the model. LASSO also gives a sparser, more interpretable model than ridge regression and comparing the two shows whether dropping predictors helps or hurts prediction.
+
+
 ### LASSO Mathematical Description
+
+Let $y_i$ be the life expectancy of observation $i = 1, \dots, n$ and let $x_i = (x_{i1}, \dots, x_{ip})^T$ be the vector of $p$ predictors. LASSO uses the same linear model as ridge regression,
+
+$y_i = \beta_0 + \sum_{j=1}^{p}\beta_j x_{ij} + \varepsilon_i.$
+
+LASSO minimizes the residual sum of squares (RSS) plus a penalty on the sum of the absolute values of the coefficients.
+
+Penalty formulation: minimize RSS + $\lambda\sum_{j=1}^{p}|\beta_j|$
+
+$\hat{\beta}^{lasso} = \underset{\beta_0,\,\beta}{\arg\min}\left\{\sum_{i=1}^{n}\left(y_i-\beta_0-\sum_{j=1}^{p}\beta_jx_{ij}\right)^2+\lambda\sum_{j=1}^{p}|\beta_j|\right\}$
+
+Constraint formulation: minimize RSS subject to $\sum_{j=1}^{p}|\beta_j| \le s$
+
+$\hat{\beta}^{lasso} = \underset{\beta_0,\,\beta}{\arg\min}\sum_{i=1}^{n}\left(y_i-\beta_0-\sum_{j=1}^{p}\beta_jx_{ij}\right)^2 \quad \text{subject to} \quad \sum_{j=1}^{p}|\beta_j| \le s$
+
+The two formulations are equivalent, with larger $\lambda$ corresponding to smaller $s$. The only difference from ridge regression is the penalty, ridge uses $\sum\beta_j^2$ (a circular constraint region), while LASSO uses $\sum|\beta_j|$ (a diamond shaped region with corners on the axes). The RSS contours often touch the constraint region at a corner, which sets some coefficients exactly to zero.
+
+The tuning parameter $\lambda \ge 0$ controls the tradeoff between fit and shrinkage. When $\lambda = 0$, LASSO is equivalent to OLS. As $\lambda$ increases, more coefficients are set to zero, and for large enough $\lambda$ the model is the intercept-only model. As with ridge, bias increases and variance decreases as $\lambda$ increases.
+
+Unlike ridge regression, LASSO has no closed form solution because the absolute value is not differentiable at zero. As with ridge regression, each predictor is standardized to mean zero and standard deviation one before fitting so the penalty treats all predictors equally regardless of units, and the intercept $\beta_0$ is not penalized.
+
+$\lambda$ is chosen by $K$-fold cross-validation. The cross-validated MSE is computed over a grid of $\lambda$ values, and the $\lambda$ that minimizes it is used for the final model.
+
 
 ### LASSO Assumptions
 
+LASSO makes the same assumptions as ridge regression. It assumes the mean of life expectancy is approximately a linear function of the predictors and that the errors $\varepsilon_i$ are independent with mean zero and constant variance $\sigma^2$. It does not require the predictors to be uncorrelated or the errors to be normally distributed to estimate the coefficients. Rows from the same country are not independent, which is a limitation of this model. When predictors are highly correlated, such as Polio and Diphtheria, LASSO tends to keep one and drop the other and which one it keeps can be arbitrary.
+
 ### LASSO Model
 
+```{r}
+cv_lasso <- cv.glmnet(x_train, y_train, alpha = 1, foldid = foldid)
+
+cv_lasso$lambda.min
+plot(cv_lasso)
+```
+LASSO was fit with the glmnet package using the same predictor matrices and countrygrouped folds as the ridge model. Setting alpha=1 indicates a pure LASSO penalty and glmnet standardizes the predictors before fitting. $\lambda$ was selected by 10-fold country grouped cross-validation on the training data and the value that minimized the cross-validated MSE was used for the final model.
+
+```{r}
+pred_lasso <- predict(cv_lasso, newx = x_test, s = "lambda.min")
+
+mse_lasso <- mean((y_test - pred_lasso)^2)
+mse_lasso
+sqrt(mse_lasso)
+```
+
+Predictions for the test set were generated using lambda.min. The LASSO model had a test MSE of  $11.32584 \text{ years}^2$ and a root mean squared error of 3.365389 years. The ridge regression model had a test MSE of $11.285 \text{ years}^2$ and the pruned regression tree had $6.73 \text{ years}^2$. The LASSO model was only slightly better than the ridge regression model and the pruned regression tree was better than both models.
+
+
+```{r}
+coef(cv_lasso, s = "lambda.min")
+
+lasso_coef <- coef(cv_lasso, s = "lambda.min")
+sum(lasso_coef[-1] != 0)
+rownames(lasso_coef)[lasso_coef[, 1] == 0]  
+```
+LASSO kept 7 of the 15 predictors: Schooling, HIV.AIDS, Status, BMI, Adult.Mortality, Diphtheria, and Polio. It set Year, Alcohol, Hepatitis.B, Measles, under.five.deaths, Total.expenditure, and both thinness variables to zero. Coefficients are on the original scale of each predictor, so their sizes are not directly comparable across predictors measured in different units. Schooling (0.677) and HIV.AIDS (-0.329) again had the largest effects. Each additional year of expected schooling is associated with about 0.68 more years of life expectancy and each additional unit of HIV/AIDS is associated with about 0.33 fewer years of life expectancy. The same predictors that dominated in ridge regression and also dominate in LASSO and most of the predictors LASSO dropped had small ridge coefficients, so removing them changes little.
+
+```{r}
+resids_lasso <- y_test - as.numeric(pred_lasso)
+
+plot(as.numeric(pred_lasso), resids_lasso, pch = 19,
+     xlab = "Predicted Life Expectancy", ylab = "Residuals",
+     main = "LASSO Residuals")
+abline(h = 0, col = "red", lwd = 2, lty = 2)
+
+plot(y_test, as.numeric(pred_lasso), pch = 20,
+     xlab = "Observed Life Expectancy", ylab = "Predicted Life Expectancy",
+     main = "LASSO: Observed vs. Predicted")
+abline(a = 0, b = 1, col = "red", lwd = 2)
+
+hist(resids_lasso, breaks = 30, main = "LASSO: Distribution of Residuals",
+     xlab = "Residuals (years)")
+```
+The LASSO diagnostics look very similar to the ridge regression diagnostics. The residuals are centered near zero, but their spread is not constant, it is wide for predicted life expectancy between about 55 and 70 and gets closer to 0 at higher values. The observed versus predicted plot shows predictions close to the line for observed values between about 50 and 80, but widely scattered below 50 where the model overpredicts. The histogram of residuals is centered near zero but it has a long left tail from a small number of large overpredictions. Like ridge regression, LASSO is a linear model and does not capture all of the relationship between the predictors and life expectancy.
+
 ### LASSO Summary
+
+LASSO was fit using country grouped 10-fold cross-validation, with $\lambda$ chosen to minimize the cross-validated MSE. The model kept 7 of the 15 predictors (Schooling, HIV.AIDS, Status, BMI, Adult.Mortality, Diphtheria, and Polio) and set the other 8 to zero. On the test set, it had an MSE of$11.32584 \text{ years}^2$. Schooling and HIV.AIDS had the largest effects, which agrees with ridge regression and the regression tree. The residuals were centered near zero, but their spread was not constant and a few large overpredictions created a long left tail. The LASSO test MSE was nearly identical to ridge regression's (11.285), so it reached similar accuracy with fewer than half of the predictors. The pruned regression tree had a test MSE of 6.73 and still predicted best suggesting that the nonlinear patterns the linear models miss matter for life expectancy.
