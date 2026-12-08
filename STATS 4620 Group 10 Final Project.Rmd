@@ -706,9 +706,9 @@ Based on our EDA, we believe that ridge regression, LASSO, and regression trees 
 
 ### Regression Tree Motivation
 
-Life expectancy is a continuous response variable that may have nonlinear relationships with its predictors. Regression trees are suited for investigating data that includes binary variables and non-binary variables; the model can account for the status predictor that has a noticeable impact on life expectancy. Additionally, over-fitting the model with a large number of predictors can be mitigated with pruning. The ambiguity of the data, as shown by the EDA, makes it clear that units are an issue for interpretation. Regression trees do not require standardization of units. The end result is a visual model that will be easy to interpret.
+Life expectancy is a continuous response variable that may have nonlinear relationships with its predictors. Regression trees are suited for investigating data that includes binary variables and non-binary variables; the model can account for the status predictor that has a noticeable impact on life expectancy. Additionally, over-fitting the model with a large number of predictors can be mitigated with pruning. The ambiguity of the data, as shown by the EDA, makes it clear that units are an issue for interpretation; regression trees do not require standardization of units. The end result is a visual model that will be easy to interpret.
 
-A regression tree has a similar structure as a ridge regression or LASSO model, which means that interpretation between the models can provide additional insight that might be unnoticed with only one.
+A regression tree has a similar structure to a ridge regression or LASSO model, which means that interpretation between the models can provide additional insight that might be unnoticed with only one.
 
 ### Regression Tree Mathematical Description
 
