@@ -915,34 +915,52 @@ foldid <- unname(countryFold[train_final$Country])
 cv_ridge <- cv.glmnet(x_train, y_train, alpha = 0, foldid = foldid)
 
 cv_ridge$lambda.min
-cv_ridge$lambda.1se
 plot(cv_ridge)
 ```
 
+The ridge regression model was fit using the glmnet package. The predictor matrices for the training and test sets were built with model.matrix() which encodes Status as a indicator  variable. Country was excluded as a predictor because it was used for grouping. The response variable is Life.expectancy. Setting alpha = 0 indicates a pure ridge penalty and glmnet standardizes the predictors internally before fitting.
+
+Because rows from the same country are highly dependent, the cross-validation folds were assigned by country. The 183 countries were randomly divided into K = 10 folds, so that all observations from a country were held out together.$\lambda$ was then selected using 10 fold cross-validation grouped by country on the training data. The value of $\lambda$ that minimized the MSE  was used for the final model.
+
 ```{r}
 pred_min <- predict(cv_ridge, newx = x_test, s = "lambda.min")
-pred_1se <- predict(cv_ridge, newx = x_test, s = "lambda.1se")
 
 mse_min <- mean((y_test - pred_min)^2)
-mse_1se <- mean((y_test - pred_1se)^2)
-
 mse_min
-mse_1se
-```
-```{r}
-coef(cv_ridge, s = "lambda.1se")
+sqrt(mse_min)
 ```
 
+Predictions for the test set were generated using lambda.min, and the test MSE was computed as the mean squared difference between the observed and predicted life expectancy. The ridge regression model had a test MSE of $11.285 \text{ years}^2$ and a root mean squared error of 3.359 years. This means a typical prediction from the ridge model is off by about 3.36 years. The pruned tree had a test MSE of $6.73 \text{ years}^2$ and a a root mean squared error of 2.59 years, so the regression tree predicted life expectancy noticeably better than ridge regression model.
+
 
 ```{r}
-resids <- y_test - as.numeric(pred_1se)
+coef(cv_ridge, s = "lambda.min")
+```
 
-plot(as.numeric(pred_1se), resids, pch = 19,
+The ridge coefficients at lambda.min are on the original scale of each predictor. Each coefficient is the estimated change in life expectancy, in years, associated with a one-unit increase in that predictor, with all other predictors held constant.
+
+The largest effects among the predictors were:
+
+Schooling (0.616): each additional year of expected schooling is associated with about 0.62 more years of life expectancy.
+
+HIV.AIDS (-0.383): each additional unit of HIV/AIDS deaths per 1,000 live births is associated with about 0.38 fewer years.
+
+StatusDeveloping (-1.931): developing countries have a life expectancy about 1.93 years lower than developed countries, after accounting for the other predictors.
+
+BMI (0.095): each additional percentage point of adults who are overweight is associated with about 0.10 more years.
+
+Diphtheria (0.080) and Polio (0.065): higher vaccination coverage is associated with higher life expectancy. Each is associated with a 1% change.
+
+
+```{r}
+resids <- y_test - as.numeric(pred_min)
+
+plot(as.numeric(pred_min), resids, pch = 19,
      xlab = "Predicted Life Expectancy", ylab = "Residuals",
      main = "Ridge Residuals")
 abline(h = 0, col = "red", lwd = 2, lty = 2)
 
-plot(y_test, as.numeric(pred_1se), pch = 20,
+plot(y_test, as.numeric(pred_min), pch = 20,
      xlab = "Observed Life Expectancy", ylab = "Predicted Life Expectancy",
      main = "Observed vs. Predicted")
 abline(a = 0, b = 1, col = "red", lwd = 2)
@@ -950,8 +968,11 @@ abline(a = 0, b = 1, col = "red", lwd = 2)
 hist(resids, breaks = 30, main = "Distribution of Residuals",
      xlab = "Residuals (years)")
 ```
+Overall, the diagnostics show that the ridge model predicts well for most observations but has some weaknesses. Errors are small and centered near zero for countries with high life expectancy, but the spread is larger in the middle and lower ranges, the constant variance assumption is not fully met, and a small number of large over predictions produce a long left tail. These patterns suggest that a purely linear model does not capture all of the relationship between the predictors and life expectancy, which is consistent with the ridge model's higher test MSE compared to the pruned regression tree.
 
 ### Ridge Regression Summary
+
+Ridge regression was fit using country grouped 10-fold cross-validation, with $\lambda$ chosen to minimize the cross validated MSE. On the test set, the model had an MSE of $11.285 \text{ years}^2$. Schooling and HIV.AIDS had the largest effects, which agrees with the regression tree. The residuals were centered near zero for most observations, but their spread was not constant, and a few large over predictions created a long left tail which suggests a linear model misses some of the relationship.
 
 ## Model Analysis: LASSO
 
