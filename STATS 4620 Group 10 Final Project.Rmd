@@ -1,6 +1,8 @@
 ---
 title: "Stats 4620 Group 10 Final Project"
-output: html_document
+output:
+  pdf_document: default
+  html_document: default
 date: "2026-12-02"
 ---
 
@@ -860,7 +862,7 @@ Ten-fold cross validation was used to evaluate a baseline model which was furthe
 
 ### Ridge Regression Motivation
 
-The EDA revealed substantial multicollinearity among the predictors, most notably between Polio and Diphtheria (r = 0.97) and between thinness.5.9.years and thinness.10.19.years (r = 0.93). This makes ordinary least squares (OLS) coefficient estimates unstable and highly variable. Ridge regression addresses this by adding a penalty that shrinks coefficients toward zero, trading a small amount of bias for a large reduction in variance and keeping correlated predictors from taking on large, opposite-signed coefficients. Because life expectancy is likely influenced by many overlapping health, education, and economic factors, and several predictors (such as Adult.Mortality and Schooling) have roughly linear relationships with the response, a penalized linear model that retains all predictors is a good choice. The penalty also removes the need to manually decide which correlated predictors to drop.
+The EDA revealed substantial multicollinearity among the predictors, most notably between Polio and Diphtheria (r = 0.97) and between thinness.5.9.years and thinness.10.19.years (r = 0.93). This makes ordinary least squares (OLS) coefficient estimates unstable and highly variable. Ridge regression addresses this by adding a penalty that shrinks coefficients toward zero, trading a small amount of bias for a large reduction in variance and keeping correlated predictors from taking on large, opposite-signed coefficients. Because life expectancy is likely influenced by many overlapping health, education, and economic factors, and several predictors (such as Adult.Mortality and Schooling) have roughly linear relationships with the response, a penalized linear model that retains all predictors could be a good choice.
 
 ### Ridge Regression Mathematical Description
 
@@ -872,7 +874,7 @@ Ordinary least squares estimates the coefficients by minimizing the residual sum
 
 Penalty Formulation: minimize RSS + $\lambda\sum_{j=1}^{p}\beta^2_j$
 
-$\hat{\beta}_{ridge} = arg min_\beta \sum_{i=1}^{n}(y_i-\beta_0-\sum_{j=1}^{p}\beta_jx_{ij})^2+\lambda\sum_{j=1}^{p}\beta^2_j$
+$\hat{\beta}_{ridge} = \underset{\beta}{\arg\min}\{\sum_{i=1}^{n}(y_i-\beta_0-\sum_{j=1}^{p}\beta_jx_{ij})^2+\lambda\sum_{j=1}^{p}\beta^2_j\}$
 
 Constraint Formulation: minimize RSS subject to $\sum_{j=1}^{p}\beta^2_j \le s$
 
@@ -920,7 +922,7 @@ plot(cv_ridge)
 
 The ridge regression model was fit using the glmnet package. The predictor matrices for the training and test sets were built with model.matrix() which encodes Status as a indicator  variable. Country was excluded as a predictor because it was used for grouping. The response variable is Life.expectancy. Setting alpha = 0 indicates a pure ridge penalty and glmnet standardizes the predictors internally before fitting.
 
-Because rows from the same country are highly dependent, the cross-validation folds were assigned by country. The 183 countries were randomly divided into K = 10 folds, so that all observations from a country were held out together.$\lambda$ was then selected using 10 fold cross-validation grouped by country on the training data. The value of $\lambda$ that minimized the MSE  was used for the final model.
+Because rows from the same country are highly dependent, the cross-validation folds were assigned by country. The 183 countries were randomly divided into K = 10 folds, so that all observations from a country were held out together.$\lambda$ was then selected using 10 fold cross-validation grouped by country on the training data. The value of $\lambda$ that minimized the prediction MSE  was used for the final model.
 
 ```{r}
 pred_min <- predict(cv_ridge, newx = x_test, s = "lambda.min")
@@ -964,11 +966,8 @@ plot(y_test, as.numeric(pred_min), pch = 20,
      xlab = "Observed Life Expectancy", ylab = "Predicted Life Expectancy",
      main = "Observed vs. Predicted")
 abline(a = 0, b = 1, col = "red", lwd = 2)
-
-hist(resids, breaks = 30, main = "Distribution of Residuals",
-     xlab = "Residuals (years)")
 ```
-Overall, the diagnostics show that the ridge model predicts well for most observations but has some weaknesses. Errors are small and centered near zero for countries with high life expectancy, but the spread is larger in the middle and lower ranges, the constant variance assumption is not fully met, and a small number of large over predictions produce a long left tail. These patterns suggest that a purely linear model does not capture all of the relationship between the predictors and life expectancy, which is consistent with the ridge model's higher test MSE compared to the pruned regression tree.
+Overall, the diagnostics show that the ridge model predicts well for most observations but has some weaknesses. Errors are small and centered near zero for countries with high life expectancy but the spread is larger in the middle and lower ranges. The constant variance assumption is not fully met and a small number of large over predictions produce a long left tail. These patterns suggest that a purely linear model does not capture all of the relationship between the predictors and life expectancy, which is consistent with the ridge model's higher test MSE compared to the pruned regression tree.
 
 ### Ridge Regression Summary 
 
@@ -978,7 +977,7 @@ Ridge regression was fit using country grouped 10-fold cross-validation, with $\
 
 ### LASSO Motivation
 
-The EDA found substantial multicollinearity among the predictors, like ridge regression, ordinary least squares would give unstable coefficient estimates. LASSO addresses this with a penalty that shrinks coefficients toward zero. Unlike ridge regression, the penalty can set coefficients exactly to zero so LASSO also performs variable selection. This is useful here because several predictors like Measles, Year, Total.expenditure, and Hepatitis.B have weak correlations with life expectancy and may add little once the other predictors are in the model. LASSO also gives a sparser, more interpretable model than ridge regression and comparing the two shows whether dropping predictors helps or hurts prediction.
+The EDA found substantial multicollinearity among the predictors, like ridge regression, ordinary least squares would give unstable coefficient estimates. LASSO addresses this with a penalty that shrinks coefficients toward zero. Unlike ridge regression, the penalty can set coefficients exactly to zero so LASSO also performs variable selection. This is useful here because several predictors like Measles, Year, Total.expenditure, and Hepatitis.B have weak correlations with life expectancy and may add little once the other predictors are in the model. LASSO also gives a simpler, more interpretable model than ridge regression and comparing the two shows whether dropping predictors helps or hurts prediction.
 
 
 ### LASSO Mathematical Description
@@ -991,11 +990,11 @@ LASSO minimizes the residual sum of squares (RSS) plus a penalty on the sum of t
 
 Penalty formulation: minimize RSS + $\lambda\sum_{j=1}^{p}|\beta_j|$
 
-$\hat{\beta}^{lasso} = \underset{\beta_0,\,\beta}{\arg\min}\left\{\sum_{i=1}^{n}\left(y_i-\beta_0-\sum_{j=1}^{p}\beta_jx_{ij}\right)^2+\lambda\sum_{j=1}^{p}|\beta_j|\right\}$
+$\hat{\beta}_{lasso} = \underset{\beta}{\arg\min}\{\sum_{i=1}^{n}\left(y_i-\beta_0-\sum_{j=1}^{p}\beta_jx_{ij})^2+\lambda\sum_{j=1}^{p}|\beta_j|\right\}$
 
 Constraint formulation: minimize RSS subject to $\sum_{j=1}^{p}|\beta_j| \le s$
 
-$\hat{\beta}^{lasso} = \underset{\beta_0,\,\beta}{\arg\min}\sum_{i=1}^{n}\left(y_i-\beta_0-\sum_{j=1}^{p}\beta_jx_{ij}\right)^2 \quad \text{subject to} \quad \sum_{j=1}^{p}|\beta_j| \le s$
+$\hat{\beta}_{lasso} = \underset{\beta}{\arg\min}\sum_{i=1}^{n}(y_i-\beta_0-\sum_{j=1}^{p}\beta_jx_{ij})^2 \quad \text{subject to} \quad \sum_{j=1}^{p}|\beta_j| \le s$
 
 The two formulations are equivalent, with larger $\lambda$ corresponding to smaller $s$. The only difference from ridge regression is the penalty, ridge uses $\sum\beta_j^2$ (a circular constraint region), while LASSO uses $\sum|\beta_j|$ (a diamond shaped region with corners on the axes). The RSS contours often touch the constraint region at a corner, which sets some coefficients exactly to zero.
 
@@ -1008,7 +1007,7 @@ $\lambda$ is chosen by $K$-fold cross-validation. The cross-validated MSE is com
 
 ### LASSO Assumptions
 
-LASSO makes the same assumptions as ridge regression. It assumes the mean of life expectancy is approximately a linear function of the predictors and that the errors $\varepsilon_i$ are independent with mean zero and constant variance $\sigma^2$. It does not require the predictors to be uncorrelated or the errors to be normally distributed to estimate the coefficients. Rows from the same country are not independent, which is a limitation of this model. When predictors are highly correlated, such as Polio and Diphtheria, LASSO tends to keep one and drop the other and which one it keeps can be arbitrary.
+LASSO makes the same assumptions as ridge regression. It assumes the mean of life expectancy is approximately a linear function of the predictors and that the errors $\varepsilon_i$ are independent with a constant variance $\sigma^2$. It does not require the predictors to be uncorrelated or the errors to follow a normal distribution. When predictors are highly correlated, such as Polio and Diphtheria, LASSO tends to keep one and drop the other and which one it keeps can be arbitrary.
 
 ### LASSO Model
 
@@ -1018,7 +1017,7 @@ cv_lasso <- cv.glmnet(x_train, y_train, alpha = 1, foldid = foldid)
 cv_lasso$lambda.min
 plot(cv_lasso)
 ```
-LASSO was fit with the glmnet package using the same predictor matrices and countrygrouped folds as the ridge model. Setting alpha=1 indicates a pure LASSO penalty and glmnet standardizes the predictors before fitting. $\lambda$ was selected by 10-fold country grouped cross-validation on the training data and the value that minimized the cross-validated MSE was used for the final model.
+LASSO was fit with the glmnet package using the same predictor matrices and country-grouped folds as the ridge model. Setting alpha=1 indicates a pure LASSO penalty and glmnet standardizes the predictors before fitting. $\lambda$ was selected by 10-fold country grouped cross-validation on the training data and the value that minimized the cross-validated MSE was used for the final model.
 
 ```{r}
 pred_lasso <- predict(cv_lasso, newx = x_test, s = "lambda.min")
@@ -1052,11 +1051,8 @@ plot(y_test, as.numeric(pred_lasso), pch = 20,
      xlab = "Observed Life Expectancy", ylab = "Predicted Life Expectancy",
      main = "LASSO: Observed vs. Predicted")
 abline(a = 0, b = 1, col = "red", lwd = 2)
-
-hist(resids_lasso, breaks = 30, main = "LASSO: Distribution of Residuals",
-     xlab = "Residuals (years)")
 ```
-The LASSO diagnostics look very similar to the ridge regression diagnostics. The residuals are centered near zero, but their spread is not constant, it is wide for predicted life expectancy between about 55 and 70 and gets closer to 0 at higher values. The observed versus predicted plot shows predictions close to the line for observed values between about 50 and 80, but widely scattered below 50 where the model overpredicts. The histogram of residuals is centered near zero but it has a long left tail from a small number of large overpredictions. Like ridge regression, LASSO is a linear model and does not capture all of the relationship between the predictors and life expectancy.
+The LASSO diagnostics look very similar to the ridge regression diagnostics. The residuals are centered near zero, but their spread is not constant so the variance assumption is not fully met. Errors are small and centered near zero for countries with high life expectancy but the spread is larger in the middle and lower ranges. The observed versus predicted plot shows predictions close to the line for observed values between about 50 and 80, but widely scattered below 50 where the model overpredicts. Like ridge regression, LASSO is a linear model and does not capture all of the relationship between the predictors and life expectancy.
 
 ### LASSO Summary
 
