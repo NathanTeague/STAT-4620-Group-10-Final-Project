@@ -1061,3 +1061,32 @@ The LASSO diagnostics look very similar to the ridge regression diagnostics. The
 ### LASSO Summary
 
 LASSO was fit using country grouped 10-fold cross-validation, with $\lambda$ chosen to minimize the cross-validated MSE. The model kept 7 of the 15 predictors (Schooling, HIV.AIDS, Status, BMI, Adult.Mortality, Diphtheria, and Polio) and set the other 8 to zero. On the test set, it had an MSE of$11.32584 \text{ years}^2$. Schooling and HIV.AIDS had the largest effects, which agrees with ridge regression and the regression tree. The residuals were centered near zero, but their spread was not constant and a few large overpredictions created a long left tail. The LASSO test MSE was nearly identical to ridge regression's (11.285), so it reached similar accuracy with fewer than half of the predictors. The pruned regression tree had a test MSE of 6.73 and still predicted best suggesting that the nonlinear patterns the linear models miss matter for life expectancy.
+
+
+# Results
+
+### Model Comparison
+
+| Model | Test MSE | Test RMSE |
+|:------|---------:|----------:|
+| Pruned Regression Tree | 7.154 | 2.675 |
+| Ridge Regression | 11.285 | 3.359 |
+| LASSO Regression | 11.326 | 3.365 |
+
+Comparing the results from each of the three models tested, we can see that the pruned regression tree performed the best by far, with about a 37\% lower test MSE than ridge and LASSO regression. This suggests that the nonlinear relationships identified in the exploratory data analysis section are likely important when predicting life expectancy, because the regression tree was able to account for these nonlinear relationships between the predictors and life expectancy, potentially increasing its performance quality. 
+
+Ridge and LASSO regression performed nearly the same in terms of test MSE, with only about a 0.4\% lower test MSE for ridge as compared to LASSO. The main difference between these two models is that LASSO regression used only 7 of the 15 total predictors, while ridge regression used all 15. This shows how a more complex model might not necessarily improve model accuracy.
+
+### Final Model Interpretation
+
+We found that the most appropriate choice for our final model is the pruned regression tree. This is because regression trees typically handle nonlinear relationships (as seen in the EDA section) more naturally than models like ridge or LASSO, which assume a linear relationship between the response and predictors, while regression trees do not. As discussed before, the regression tree model had a much lower test MSE than ridge and LASSO, which further supports the decision to focus on this model.
+
+As mentioned in the regression tree analysis, HIV/AIDS as well as adult mortality were the two most important predictors, accounting for about 57\% of the total variable importance. Adding in schooling, BMI, polio, and diphtheria, these six predictors now account for about 94\% of the total variable importance. This shows how factors relating to health, education, and mortality are especially useful when predicting life expectancy.
+
+### Limitations
+
+While the pruned regression tree model performed relatively well, there are definitely still some potential limitations to explore. One significant limitation is that observations from the same country but different years are most likely dependent on one another. Also, since most of the countries covered in the testing set were consistent with the countries in the training set, then testing the model on other countries outside these might decrease model performance. Finally, there is always the case of missing values in the dataset possibly having an effect on variability within certain predictors.
+
+### Conclusion
+
+Overall, the results of our model analysis suggest that life expectancy can be predicted relatively accurately using a combination of health and education related predictors. Of the three models we tested, the pruned regression tree gave us the best predictive performance based on test MSE. Future analysis could explore other models that focus more on nonlinear relationships between the response and the predictors.
