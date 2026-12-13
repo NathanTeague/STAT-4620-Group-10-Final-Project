@@ -1,9 +1,8 @@
 ---
 title: "Stats 4620 Group 10 Final Project"
 output:
-  pdf_document: default
   html_document: default
-date: "2026-12-02"
+date: "2026-12-13"
 ---
 
 ```{r setup, include = FALSE}
@@ -28,7 +27,9 @@ train <- read.csv("train.csv", header = TRUE)
 test  <- read.csv("test.csv", header = TRUE)
 ```
 
-# Part 1: Exploratory data analysis
+Created by: Ethan Hedges, Sunitvir Taunque, Kayla Schmidt, Nathan Teague, Ethan Brown
+
+# Exploratory data analysis
 
 ## Data Introduction
 
@@ -1059,7 +1060,7 @@ The LASSO diagnostics look very similar to the ridge regression diagnostics. The
 LASSO was fit using country grouped 10-fold cross-validation, with $\lambda$ chosen to minimize the cross-validated MSE. The model kept 7 of the 15 predictors (Schooling, HIV.AIDS, Status, BMI, Adult.Mortality, Diphtheria, and Polio) and set the other 8 to zero. On the test set, it had an MSE of$11.32584 \text{ years}^2$. Schooling and HIV.AIDS had the largest effects, which agrees with ridge regression and the regression tree. The residuals were centered near zero, but their spread was not constant and a few large overpredictions created a long left tail. The LASSO test MSE was nearly identical to ridge regression's (11.285), so it reached similar accuracy with fewer than half of the predictors. The pruned regression tree had a test MSE of 6.73 and still predicted best suggesting that the nonlinear patterns the linear models miss matter for life expectancy.
 
 
-# Results
+## Results
 
 ### Model Comparison
 
